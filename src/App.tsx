@@ -17,6 +17,8 @@ import CitySelectionScreen from './screens/auth/CitySelectionScreen';
 import AdminPanelScreen from './screens/profile/AdminPanelScreen';
 import TourismScreen from './screens/auth/TourismScreen';
 
+export type TransportKind = 'plane' | 'train' | 'bus';
+
 export interface UserProfile {
   fullName: string;
   phone: string;
@@ -25,7 +27,7 @@ export interface UserProfile {
 }
 
 export interface BookingDetails {
-  transport: 'plane' | 'train' | 'bus';
+  transport: TransportKind;
   travelClass?: string;
   carrier?: string;
   flightNumber?: string;
@@ -37,6 +39,9 @@ export interface BookingDetails {
   passengers?: { name: string; document: string; type: 'adult' | 'child' }[];
   selectedSeats?: string[];
   totalPrice?: number;
+  isTransfer?: boolean;
+  transferCount?: number;
+  routePathText?: string;
 }
 
 export interface Ticket {
@@ -74,6 +79,7 @@ export default function App() {
     email: 'magzhan@mail.kz',
   });
 
+  const [selectedTransport, setSelectedTransport] = useState<TransportKind>('plane');
   const [citySelectType, setCitySelectType] = useState<'from' | 'to'>('from');
   const [fromCity, setFromCity] = useState('Алматы');
   const [toCity, setToCity] = useState('Астана');
@@ -102,7 +108,7 @@ export default function App() {
     const safePrice = Number(details?.pricePerTicket ?? details?.price ?? 0);
     setBookingDetails({
       ...details,
-      transport: details?.transport || 'plane',
+      transport: details?.transport || selectedTransport,
       from: details?.from || fromCity,
       to: details?.to || toCity,
       dateStr: details?.dateStr || 'Жақын рейс',
@@ -225,12 +231,15 @@ export default function App() {
         <Homepage
           fromCity={fromCity}
           toCity={toCity}
+          transport={selectedTransport}
+          onChangeTransport={(nextTransport) => setSelectedTransport(nextTransport)}
           onSwapCities={() => {
             const temp = fromCity;
             setFromCity(toCity);
             setToCity(temp);
           }}
-          onOpenCitySelect={(type) => {
+          onOpenCitySelect={(type, activeTransport) => {
+            if (activeTransport) setSelectedTransport(activeTransport);
             setCitySelectType(type);
             setCurrentScreen('city_select');
           }}
@@ -245,6 +254,7 @@ export default function App() {
       {currentScreen === 'city_select' && (
         <CitySelectionScreen
           type={citySelectType}
+          transport={selectedTransport}
           currentSelection={citySelectType === 'from' ? fromCity : toCity}
           onSelect={(city) => {
             if (citySelectType === 'from') setFromCity(city);

@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  View,
+  TouchableOpacity,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   fetchDestinationWeather,
@@ -22,14 +30,17 @@ const months = [
 const AIRPORT_CITIES = [
   'Алматы', 'Астана', 'Шымкент', 'Қарағанды', 'Ақтөбе', 'Атырау',
   'Ақтау', 'Орал', 'Қостанай', 'Павлодар', 'Өскемен', 'Семей',
-  'Қызылорда', 'Тараз', 'Түркістан', 'Петропавл', 'Көкшетау', 'Жезқазған', 'Балқаш',
+  'Қызылорда', 'Тараз', 'Түркістан', 'Петропавл', 'Көкшетау',
+  'Талдықорған', 'Жезқазған', 'Балқаш',
 ];
 
 interface HomepageProps {
   fromCity: string;
   toCity: string;
+  transport?: TransportType;
+  onChangeTransport?: (t: TransportType) => void;
   onSwapCities: () => void;
-  onOpenCitySelect: (type: 'from' | 'to') => void;
+  onOpenCitySelect: (type: 'from' | 'to', transport?: TransportType) => void;
   onBookTicket: (details: any) => void;
   onNavigateToTourism: () => void;
   onNavigateToAdmin: () => void;
@@ -40,6 +51,8 @@ interface HomepageProps {
 export default function Homepage({
   fromCity,
   toCity,
+  transport: transportProp,
+  onChangeTransport,
   onSwapCities,
   onOpenCitySelect,
   onBookTicket,
@@ -48,7 +61,20 @@ export default function Homepage({
   onNavigateToTickets,
   onNavigateToProfile,
 }: HomepageProps) {
-  const [transport, setTransport] = useState<TransportType>('plane');
+  const [localTransport, setLocalTransport] = useState<TransportType>(transportProp || 'plane');
+  const transport = transportProp ?? localTransport;
+
+  useEffect(() => {
+    if (transportProp) {
+      setLocalTransport(transportProp);
+    }
+  }, [transportProp]);
+
+  const handleSelectTransport = (nextTransport: TransportType) => {
+    setLocalTransport(nextTransport);
+    onChangeTransport?.(nextTransport);
+  };
+
   const [selectedClassId, setSelectedClassId] = useState<string>('economy');
   const [selectedMonth, setSelectedMonth] = useState<number>(10);
   const [selectedDay, setSelectedDay] = useState<number>(16);
@@ -90,7 +116,6 @@ export default function Homepage({
       .then((data) => {
         if (data) {
           setAllClasses(data);
-          if (data.plane?.length > 0) setSelectedClassId(data.plane[0].id);
         }
       })
       .catch(() => {});
@@ -158,24 +183,37 @@ export default function Homepage({
     }
     if (!activeRoute) return;
 
+    const routeLabel =
+      activeRoute.isTransfer && activeRoute.routePathText
+        ? `${activeRoute.carrier} • ${activeRoute.routePathText}`
+        : `${activeRoute.carrier} • ${activeClass.label}`;
+
     onBookTicket({
       transport,
       travelClass: activeClass.label,
-      carrier: `${activeRoute.carrier} • ${activeClass.label}`,
+      carrier: routeLabel,
       flightNumber: activeRoute.id.split('-').slice(0, 2).join('-'),
       from: fromCity,
       to: toCity,
       dateStr: `${selectedDay} ${months[selectedMonth]}, ${activeRoute.departureTime} - ${activeRoute.arrivalTime} (${activeRoute.duration})`,
       pricePerTicket: finalTicketPrice,
       occupiedSeats: activeRoute.occupiedSeats || [],
+      isTransfer: activeRoute.isTransfer,
+      transferCount: activeRoute.transferCount,
+      routePathText: activeRoute.routePathText,
     });
   };
 
   return (
     <View style={[styles.mainWrapper, { backgroundColor: activeTheme.background }]}>
-      {/* ФОНДАҒЫ КИНЕМАТОГРАФИЯЛЫҚ СӘУЛЕЛЕР МЕН ПЕЙЗАЖ ИКОНКАЛАРЫ */}
-      <View pointerEvents="none" style={[styles.ambientGlowTop, { backgroundColor: activeTheme.glowColor }]} />
-      <View pointerEvents="none" style={[styles.ambientGlowBottom, { backgroundColor: activeTheme.glowColor }]} />
+      <View
+        pointerEvents="none"
+        style={[styles.ambientGlowTop, { backgroundColor: activeTheme.glowColor }]}
+      />
+      <View
+        pointerEvents="none"
+        style={[styles.ambientGlowBottom, { backgroundColor: activeTheme.glowColor }]}
+      />
       <Ionicons
         name={activeTheme.decorIcon1}
         size={130}
@@ -189,9 +227,17 @@ export default function Homepage({
         style={styles.floatingDecorBottom}
       />
 
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* ЖОҒАРҒЫ КОКПИТ / БАННЕР ПАНЕЛІ */}
-        <View style={[styles.heroHeader, { backgroundColor: activeTheme.bannerBg, borderColor: activeTheme.border }]}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={[
+            styles.heroHeader,
+            { backgroundColor: activeTheme.bannerBg, borderColor: activeTheme.border },
+          ]}
+        >
           <Ionicons
             name={activeTheme.icon}
             size={155}
@@ -201,9 +247,16 @@ export default function Homepage({
 
           <View style={styles.headerTopRow}>
             <View style={{ flex: 1 }}>
-              <View style={[styles.codeBadge, { backgroundColor: activeTheme.primarySoft, borderColor: activeTheme.primary }]}>
+              <View
+                style={[
+                  styles.codeBadge,
+                  { backgroundColor: activeTheme.primarySoft, borderColor: activeTheme.primary },
+                ]}
+              >
                 <Ionicons name={activeTheme.icon} size={11} color={activeTheme.primary} />
-                <Text style={[styles.codeBadgeText, { color: activeTheme.primary }]}>{activeTheme.codeTag}</Text>
+                <Text style={[styles.codeBadgeText, { color: activeTheme.primary }]}>
+                  {activeTheme.codeTag}
+                </Text>
               </View>
               <Text style={[styles.headerTitle, { color: activeTheme.textMain }]}>QazTicket</Text>
               <Text style={[styles.modeBadgeText, { color: activeTheme.textSecondary }]}>
@@ -213,14 +266,20 @@ export default function Homepage({
 
             <View style={styles.headerIcons}>
               <TouchableOpacity
-                style={[styles.topChip, { backgroundColor: activeTheme.cardElevated, borderColor: activeTheme.border }]}
+                style={[
+                  styles.topChip,
+                  { backgroundColor: activeTheme.cardElevated, borderColor: activeTheme.border },
+                ]}
                 onPress={onNavigateToTourism}
               >
                 <Ionicons name="compass" size={16} color={activeTheme.primary} />
                 <Text style={[styles.topChipText, { color: activeTheme.textMain }]}>Туризм</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.topChip, { backgroundColor: activeTheme.cardElevated, borderColor: activeTheme.border }]}
+                style={[
+                  styles.topChip,
+                  { backgroundColor: activeTheme.cardElevated, borderColor: activeTheme.border },
+                ]}
                 onPress={onNavigateToAdmin}
               >
                 <Ionicons name="settings" size={16} color={activeTheme.primary} />
@@ -229,8 +288,12 @@ export default function Homepage({
             </View>
           </View>
 
-          {/* КӨЛІК ТҮРІН АУЫСТЫРҒЫШ */}
-          <View style={[styles.transportSwitchWrap, { backgroundColor: activeTheme.background, borderColor: activeTheme.border }]}>
+          <View
+            style={[
+              styles.transportSwitchWrap,
+              { backgroundColor: activeTheme.background, borderColor: activeTheme.border },
+            ]}
+          >
             {(['plane', 'train', 'bus'] as TransportType[]).map((type) => {
               const isSelected = transport === type;
               return (
@@ -240,7 +303,7 @@ export default function Homepage({
                     styles.transportBtn,
                     isSelected && { backgroundColor: activeTheme.primary },
                   ]}
-                  onPress={() => setTransport(type)}
+                  onPress={() => handleSelectTransport(type)}
                 >
                   <Ionicons
                     name={type === 'plane' ? 'airplane' : type === 'train' ? 'train' : 'bus'}
@@ -261,16 +324,25 @@ export default function Homepage({
           </View>
         </View>
 
-        {/* ОТЫРҒЫЗУ ТАЛОНЫ (BOARDING PASS) ПІШІНІНДЕГІ БАҒЫТ ТАҢДАУ */}
-        <View style={[styles.boardingCard, { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.border }]}>
+        <View
+          style={[
+            styles.boardingCard,
+            { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.border },
+          ]}
+        >
           <View style={styles.routeVisualHeader}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.locLabel, { color: activeTheme.textMuted }]}>ЖӨНЕЛУ БЕКЕТІ</Text>
-              <TouchableOpacity onPress={() => onOpenCitySelect('from')}>
-                <Text style={[styles.cityCodeBig, { color: activeTheme.textMain }]} numberOfLines={1}>
+              <TouchableOpacity onPress={() => onOpenCitySelect('from', transport)}>
+                <Text
+                  style={[styles.cityCodeBig, { color: activeTheme.textMain }]}
+                  numberOfLines={1}
+                >
                   {fromCity}
                 </Text>
-                <Text style={[styles.changeCityHint, { color: activeTheme.primary }]}>Қаланы өзгерту</Text>
+                <Text style={[styles.changeCityHint, { color: activeTheme.primary }]}>
+                  Қаланы өзгерту
+                </Text>
               </TouchableOpacity>
             </View>
 
@@ -287,23 +359,39 @@ export default function Homepage({
 
             <View style={{ flex: 1, alignItems: 'flex-end' }}>
               <Text style={[styles.locLabel, { color: activeTheme.textMuted }]}>БАРАТЫН БЕКЕТ</Text>
-              <TouchableOpacity style={{ alignItems: 'flex-end' }} onPress={() => onOpenCitySelect('to')}>
-                <Text style={[styles.cityCodeBig, { color: activeTheme.textMain }]} numberOfLines={1}>
+              <TouchableOpacity
+                style={{ alignItems: 'flex-end' }}
+                onPress={() => onOpenCitySelect('to', transport)}
+              >
+                <Text
+                  style={[styles.cityCodeBig, { color: activeTheme.textMain }]}
+                  numberOfLines={1}
+                >
                   {toCity}
                 </Text>
-                <Text style={[styles.changeCityHint, { color: activeTheme.primary }]}>Қаланы өзгерту</Text>
+                <Text style={[styles.changeCityHint, { color: activeTheme.primary }]}>
+                  Қаланы өзгерту
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Билеттің жыртылатын ортаңғы сызығы мен ойықтары */}
           <View style={styles.ticketPerforationRow}>
-            <View style={[styles.notchLeft, { backgroundColor: activeTheme.background, borderColor: activeTheme.border }]} />
+            <View
+              style={[
+                styles.notchLeft,
+                { backgroundColor: activeTheme.background, borderColor: activeTheme.border },
+              ]}
+            />
             <View style={[styles.dashedSeparator, { borderColor: activeTheme.border }]} />
-            <View style={[styles.notchRight, { backgroundColor: activeTheme.background, borderColor: activeTheme.border }]} />
+            <View
+              style={[
+                styles.notchRight,
+                { backgroundColor: activeTheme.background, borderColor: activeTheme.border },
+              ]}
+            />
           </View>
 
-          {/* Ауа райы мен күн туралы қысқа ақпарат */}
           <View style={styles.ticketMetaRow}>
             <View style={styles.metaBadge}>
               <Ionicons name="calendar" size={14} color={activeTheme.primary} />
@@ -322,7 +410,6 @@ export default function Homepage({
           </View>
         </View>
 
-        {/* КЛАСС / ВАГОН / САНАТ ТАҢДАУ */}
         <Text style={[styles.subLabel, { color: activeTheme.textSecondary }]}>
           {transport === 'plane'
             ? 'Ұшақ класын таңдаңыз:'
@@ -353,17 +440,23 @@ export default function Homepage({
                     size={14}
                     color={isSelected ? activeTheme.primary : activeTheme.textMuted}
                   />
-                  <Text style={[styles.classTitle, { color: isSelected ? activeTheme.primary : activeTheme.textMain }]}>
+                  <Text
+                    style={[
+                      styles.classTitle,
+                      { color: isSelected ? activeTheme.primary : activeTheme.textMain },
+                    ]}
+                  >
                     {cls.label}
                   </Text>
                 </View>
-                <Text style={[styles.classDesc, { color: activeTheme.textSecondary }]}>{cls.description}</Text>
+                <Text style={[styles.classDesc, { color: activeTheme.textSecondary }]}>
+                  {cls.description}
+                </Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
 
-        {/* АЙ МЕН КҮН */}
         <Text style={[styles.subLabel, { color: activeTheme.textSecondary }]}>Айды таңдаңыз:</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
           {months.map((month, index) => {
@@ -378,7 +471,12 @@ export default function Homepage({
                 ]}
                 onPress={() => setSelectedMonth(index)}
               >
-                <Text style={[styles.monthText, { color: isSelected ? activeTheme.primaryText : activeTheme.textSecondary }]}>
+                <Text
+                  style={[
+                    styles.monthText,
+                    { color: isSelected ? activeTheme.primaryText : activeTheme.textSecondary },
+                  ]}
+                >
                   {month}
                 </Text>
               </TouchableOpacity>
@@ -400,10 +498,20 @@ export default function Homepage({
                 ]}
                 onPress={() => setSelectedDay(day)}
               >
-                <Text style={[styles.dayNumber, { color: isSelected ? activeTheme.primaryText : activeTheme.textMain }]}>
+                <Text
+                  style={[
+                    styles.dayNumber,
+                    { color: isSelected ? activeTheme.primaryText : activeTheme.textMain },
+                  ]}
+                >
                   {day}
                 </Text>
-                <Text style={[styles.dayPrice, { color: isSelected ? activeTheme.primaryText : activeTheme.textMuted }]}>
+                <Text
+                  style={[
+                    styles.dayPrice,
+                    { color: isSelected ? activeTheme.primaryText : activeTheme.textMuted },
+                  ]}
+                >
                   {months[selectedMonth].slice(0, 3)}
                 </Text>
               </TouchableOpacity>
@@ -411,7 +519,6 @@ export default function Homepage({
           })}
         </ScrollView>
 
-        {/* РЕЙСТЕР ТІЗІМІ */}
         <Text style={[styles.subLabel, { color: activeTheme.textSecondary }]}>
           Қолжетімді рейстер ({activeClass.label}):
         </Text>
@@ -425,7 +532,9 @@ export default function Homepage({
         ) : loadingRoutes ? (
           <ActivityIndicator size="small" color={activeTheme.primary} style={{ marginVertical: 16 }} />
         ) : routes.length === 0 ? (
-          <Text style={[styles.emptyRouteText, { color: activeTheme.textMuted }]}>Бұл бағытқа рейстер табылмады.</Text>
+          <Text style={[styles.emptyRouteText, { color: activeTheme.textMuted }]}>
+            Бұл бағытқа рейстер табылмады.
+          </Text>
         ) : (
           routes.map((route, index) => {
             const isSelected = route.id === activeRoute?.id;
@@ -451,13 +560,22 @@ export default function Homepage({
                     <View style={[styles.carrierIconBox, { backgroundColor: activeTheme.cardElevated }]}>
                       <Ionicons name={activeTheme.icon} size={15} color={activeTheme.primary} />
                     </View>
-                    <Text style={[styles.carrierName, { color: activeTheme.textMain }]}>
-                      {route.carrier} ({cleanRouteNumber})
-                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.carrierName, { color: activeTheme.textMain }]}>
+                        {route.carrier} ({cleanRouteNumber})
+                      </Text>
+                      {route.isTransfer && route.routePathText && (
+                        <Text style={[styles.transferPathText, { color: activeTheme.primary }]}>
+                          {route.routePathText}
+                        </Text>
+                      )}
+                    </View>
                   </View>
                   <Text style={[styles.routePrice, { color: activeTheme.primary }]}>
                     {classPrice.toLocaleString()} ₸{' '}
-                    <Text style={[styles.usdText, { color: activeTheme.textSecondary }]}>(~${usdPrice})</Text>
+                    <Text style={[styles.usdText, { color: activeTheme.textSecondary }]}>
+                      (~${usdPrice})
+                    </Text>
                   </Text>
                 </View>
                 <View style={styles.routeBottom}>
@@ -469,7 +587,9 @@ export default function Homepage({
                   </View>
                   <View style={styles.inlineIconRow}>
                     <Ionicons name="hourglass-outline" size={14} color={activeTheme.textMuted} />
-                    <Text style={[styles.routeDuration, { color: activeTheme.textMuted }]}>{route.duration}</Text>
+                    <Text style={[styles.routeDuration, { color: activeTheme.textMuted }]}>
+                      {route.duration}
+                    </Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -478,8 +598,16 @@ export default function Homepage({
         )}
 
         {activeRoute && !hasAirportIssue && (
-          <TouchableOpacity style={[styles.searchBtn, { backgroundColor: activeTheme.primary }]} onPress={handleBook}>
-            <Ionicons name={activeTheme.icon} size={20} color={activeTheme.primaryText} style={{ marginRight: 8 }} />
+          <TouchableOpacity
+            style={[styles.searchBtn, { backgroundColor: activeTheme.primary }]}
+            onPress={handleBook}
+          >
+            <Ionicons
+              name={activeTheme.icon}
+              size={20}
+              color={activeTheme.primaryText}
+              style={{ marginRight: 8 }}
+            />
             <Text style={[styles.searchBtnText, { color: activeTheme.primaryText }]}>
               Брондау • {finalTicketPrice.toLocaleString()} ₸
             </Text>
@@ -487,8 +615,12 @@ export default function Homepage({
         )}
       </ScrollView>
 
-      {/* ТӨМЕНГІ НАВИГАЦИЯ ПАНЕЛІ */}
-      <View style={[styles.bottomTabBar, { backgroundColor: activeTheme.tabBarBg, borderColor: activeTheme.border }]}>
+      <View
+        style={[
+          styles.bottomTabBar,
+          { backgroundColor: activeTheme.tabBarBg, borderColor: activeTheme.border },
+        ]}
+      >
         <TouchableOpacity style={styles.tabItem}>
           <Ionicons name="home" size={23} color={activeTheme.primary} />
           <Text style={[styles.tabLabel, { color: activeTheme.primary }]}>Басты</Text>
@@ -531,19 +663,42 @@ const styles = StyleSheet.create({
   heroHeader: { padding: 18, borderRadius: 24, marginBottom: 14, borderWidth: 1, overflow: 'hidden' },
   bannerMegaIcon: { position: 'absolute', right: -15, top: -15, transform: [{ rotate: '-15deg' }] },
   headerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
-  codeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, borderWidth: 1, marginBottom: 6 },
+  codeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 6,
+  },
   codeBadgeText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   headerTitle: { fontSize: 27, fontWeight: '900', letterSpacing: 0.4 },
   modeBadgeText: { fontSize: 12, fontWeight: '600', marginTop: 2 },
   headerIcons: { flexDirection: 'row', gap: 6 },
-  topChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20, borderWidth: 1 },
+  topChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
   topChipText: { fontSize: 12, fontWeight: '700', marginLeft: 4 },
 
   transportSwitchWrap: { flexDirection: 'row', padding: 4, borderRadius: 16, borderWidth: 1, gap: 4 },
-  transportBtn: { flex: 1, flexDirection: 'row', paddingVertical: 10, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  transportBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    paddingVertical: 10,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   transportBtnText: { fontSize: 13, fontWeight: '800', marginLeft: 6 },
 
-  // Boarding pass карточкасы
   boardingCard: { borderRadius: 22, borderWidth: 1, padding: 18, marginBottom: 12, overflow: 'hidden' },
   routeVisualHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   locLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
@@ -572,11 +727,29 @@ const styles = StyleSheet.create({
 
   monthItem: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20, marginRight: 8, borderWidth: 1 },
   monthText: { fontSize: 13, fontWeight: '700' },
-  dayCard: { width: 62, height: 68, borderRadius: 16, borderWidth: 1, marginRight: 8, justifyContent: 'center', alignItems: 'center' },
+  dayCard: {
+    width: 62,
+    height: 68,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginRight: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   dayNumber: { fontSize: 17, fontWeight: '800' },
   dayPrice: { fontSize: 11, marginTop: 2, fontWeight: '600' },
 
-  airportWarningCard: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#450A0A', borderColor: '#991B1B', borderWidth: 1, padding: 14, borderRadius: 16, marginVertical: 8 },
+  airportWarningCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#450A0A',
+    borderColor: '#991B1B',
+    borderWidth: 1,
+    padding: 14,
+    borderRadius: 16,
+    marginVertical: 8,
+  },
   airportWarningText: { flex: 1, fontSize: 13, color: '#FECACA', fontWeight: '600', lineHeight: 18 },
   emptyRouteText: { fontSize: 13, fontStyle: 'italic', marginVertical: 10 },
 
@@ -585,6 +758,7 @@ const styles = StyleSheet.create({
   carrierRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, paddingRight: 8 },
   carrierIconBox: { width: 28, height: 28, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   carrierName: { fontSize: 14, fontWeight: '800' },
+  transferPathText: { fontSize: 11, fontWeight: '700', marginTop: 3 },
   routePrice: { fontSize: 15, fontWeight: '900' },
   usdText: { fontSize: 11, fontWeight: '500' },
   routeBottom: { flexDirection: 'row', justifyContent: 'space-between' },
@@ -592,7 +766,14 @@ const styles = StyleSheet.create({
   routeTime: { fontSize: 13, fontWeight: '600' },
   routeDuration: { fontSize: 12 },
 
-  searchBtn: { flexDirection: 'row', padding: 16, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  searchBtn: {
+    flexDirection: 'row',
+    padding: 16,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
+  },
   searchBtnText: { fontSize: 16, fontWeight: '900' },
 
   bottomTabBar: {

@@ -4,6 +4,9 @@ export interface CityInfo {
   region: string;
   lat: number;
   lon: number;
+  hasAirport: boolean;
+  hasRailway: boolean;
+  hasBusStop: boolean;
 }
 
 export interface WeatherInfo {
@@ -28,6 +31,10 @@ export interface RouteSchedule {
   duration: string;
   basePrice: number;
   occupiedSeats: string[];
+  isTransfer?: boolean;        // Пересадкамен бе?
+  transferCount?: number;      // Пересадка саны (1 немесе 2)
+  transferCities?: string[];   // Ауысып отыратын қалалар тізімі
+  routePathText?: string;      // Мысалы: "Семей → Павлодар → Астана (1 пересадка)"
 }
 
 export interface TourismPackage {
@@ -42,7 +49,16 @@ export interface TourismPackage {
   lon: number;
 }
 
-// Қазақстандағы әуежайы бар қалалар анықтамалығы
+export interface DirectRouteAvailability {
+  from: string;
+  to: string;
+  plane: boolean;
+  train: boolean;
+  bus: boolean;
+  hasBusTransfer?: boolean; // Автобуста пересадкамен бару мүмкіндігі бар ма
+}
+
+// 1. Әуежайы бар қалалар (IATA кодтарымен)
 const KZ_AIRPORTS: Record<string, { kkName: string; iata: string; lat: number; lon: number }> = {
   'Almaty': { kkName: 'Алматы', iata: 'ALA', lat: 43.2389, lon: 76.8897 },
   'Astana': { kkName: 'Астана', iata: 'NQZ', lat: 51.1694, lon: 71.4491 },
@@ -68,38 +84,385 @@ const KZ_AIRPORTS: Record<string, { kkName: string; iata: string; lat: number; l
   'Zhezkazgan': { kkName: 'Жезқазған', iata: 'DZN', lat: 47.7833, lon: 67.7667 },
 };
 
-// 1. CountriesNow API арқылы Қазақстан қалаларын алып, ТЕК әуежайы барларын шығару
-export async function fetchCities(): Promise<CityInfo[]> {
+// 2. Әуежайы ЖОҚ, бірақ теміржол станциясы БАР қалалар мен тораптар (Пойыз + Автобус)
+const KZ_RAILWAY_ONLY_CITIES: Record<string, { kkName: string; code: string; lat: number; lon: number }> = {
+  'Shu': { kkName: 'Шу', code: 'SHU-RW', lat: 43.5983, lon: 73.7614 },
+  'Chu': { kkName: 'Шу', code: 'SHU-RW', lat: 43.5983, lon: 73.7614 },
+  'Arys': { kkName: 'Арыс', code: 'ARS-RW', lat: 42.4297, lon: 68.8044 },
+  'Ayagoz': { kkName: 'Аягөз', code: 'AYG-RW', lat: 47.9647, lon: 80.4342 },
+  'Ekibastuz': { kkName: 'Екібастұз', code: 'EKB-RW', lat: 51.7298, lon: 75.3266 },
+  'Kandyagash': { kkName: 'Қандыағаш', code: 'KND-RW', lat: 49.4692, lon: 57.4192 },
+  'Temirtau': { kkName: 'Теміртау', code: 'TMR-RW', lat: 50.0549, lon: 72.9646 },
+  'Rudny': { kkName: 'Рудный', code: 'RDN-RW', lat: 52.9729, lon: 63.1168 },
+  'Kentau': { kkName: 'Кентау', code: 'KNT-RW', lat: 43.5206, lon: 68.5094 },
+  'Balkhash': { kkName: 'Балқаш', code: 'BLK-RW', lat: 46.8481, lon: 74.9950 },
+  'Makinsk': { kkName: 'Макинск', code: 'MKN-RW', lat: 52.6292, lon: 70.4169 },
+  'Shchuchinsk': { kkName: 'Щучинск (Бурабай)', code: 'SHC-RW', lat: 52.9359, lon: 70.1889 },
+  'Beineu': { kkName: 'Бейнеу', code: 'BNU-RW', lat: 45.3211, lon: 55.1883 },
+  'Aralsk': { kkName: 'Арал', code: 'ARL-RW', lat: 46.8000, lon: 61.6667 },
+  'Zhanaozen': { kkName: 'Жаңаөзен', code: 'ZNZ-RW', lat: 43.3412, lon: 52.8619 },
+  'Saryshagan': { kkName: 'Сарышаған', code: 'SRS-RW', lat: 46.1192, lon: 73.6194 },
+};
+
+// 3. Тек автобус қатынайтын қалалар мен демалыс аймақтары
+const KZ_BUS_ONLY_LOCATIONS: CityInfo[] = [
+  { name: 'Баянауыл', code: 'BUS-BYN', region: 'Павлодар обл.', lat: 50.7933, lon: 75.7011, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Сарыағаш', code: 'BUS-SRG', region: 'Түркістан обл.', lat: 41.4606, lon: 69.1678, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Қонаев (Қапшағай)', code: 'BUS-QON', region: 'Алматы обл.', lat: 43.8668, lon: 77.0630, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Көлсай (Саты)', code: 'BUS-KLS', region: 'Алматы обл.', lat: 43.0636, lon: 78.4114, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Қарқаралы', code: 'BUS-KRK', region: 'Қарағанды обл.', lat: 49.4125, lon: 75.4728, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Жаркент', code: 'BUS-ZHR', region: 'Жетісу обл.', lat: 44.1667, lon: 80.0000, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Қаскелең', code: 'BUS-KSK', region: 'Алматы обл.', lat: 43.2000, lon: 76.6200, hasAirport: false, hasRailway: false, hasBusStop: true },
+  { name: 'Есік', code: 'BUS-ESK', region: 'Алматы обл.', lat: 43.3552, lon: 77.4525, hasAirport: false, hasRailway: false, hasBusStop: true },
+];
+
+// 4. Екі қала арасындағы тікелей рейстер (прямой рейс) матрицасы
+const DIRECT_ROUTE_RULES: DirectRouteAvailability[] = [
+  // Барлық 3 көлік түрі (Ұшақ + Пойыз + Автобус) тікелей жүретін бағыттар:
+  { from: 'Алматы', to: 'Астана', plane: true, train: true, bus: true },
+  { from: 'Алматы', to: 'Шымкент', plane: true, train: true, bus: true },
+  { from: 'Алматы', to: 'Тараз', plane: true, train: true, bus: true },
+  { from: 'Алматы', to: 'Қарағанды', plane: true, train: true, bus: true },
+  { from: 'Алматы', to: 'Талдықорған', plane: true, train: true, bus: true },
+  { from: 'Астана', to: 'Қарағанды', plane: true, train: true, bus: true },
+  { from: 'Астана', to: 'Көкшетау', plane: true, train: true, bus: true },
+  { from: 'Астана', to: 'Павлодар', plane: true, train: true, bus: true },
+  { from: 'Астана', to: 'Қостанай', plane: true, train: true, bus: true },
+
+  // Семей — Алматы / Астана: Ұшақ бар, Пойыз бар, Автобус прямой рейс ЖОҚ (бірақ пересадкамен бар!)
+  { from: 'Семей', to: 'Алматы', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Семей', to: 'Астана', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Өскемен', to: 'Алматы', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Өскемен', to: 'Астана', plane: true, train: true, bus: false, hasBusTransfer: true },
+
+  // Алыс бағыттар (тек Ұшақ пен Пойыз бар, автобус пересадкамен):
+  { from: 'Алматы', to: 'Атырау', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Алматы', to: 'Ақтау', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Алматы', to: 'Орал', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Алматы', to: 'Ақтөбе', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Астана', to: 'Ақтау', plane: true, train: true, bus: false, hasBusTransfer: true },
+  { from: 'Астана', to: 'Атырау', plane: true, train: true, bus: false, hasBusTransfer: true },
+];
+
+// 4.1 Автобуста тікелей рейс болмаған кездегі 1 немесе 2 ПЕРЕСАДКАЛЫҚ бағыттар базасы
+interface TransferBusTemplate {
+  from: string;
+  to: string;
+  stops: string[]; // Пересадка қалалары (1 немесе 2 қала)
+  carrier: string;
+  departureTime: string;
+  arrivalTime: string;
+  duration: string;
+  basePrice: number;
+}
+
+const TRANSFER_BUS_ROUTES: TransferBusTemplate[] = [
+  // Семей <-> Астана (1 пересадка: Павлодар арқылы)
+  {
+    from: 'Семей',
+    to: 'Астана',
+    stops: ['Павлодар'],
+    carrier: 'SaparLine + PavlodarTrans',
+    departureTime: '08:00',
+    arrivalTime: '20:30',
+    duration: '12 сағ 30 мин',
+    basePrice: 11500,
+  },
+  // Семей <-> Астана (2 пересадка: Павлодар -> Екібастұз арқылы)
+  {
+    from: 'Семей',
+    to: 'Астана',
+    stops: ['Павлодар', 'Екібастұз'],
+    carrier: 'EastBus + Saryarka Express',
+    departureTime: '09:30',
+    arrivalTime: '23:15',
+    duration: '13 сағ 45 мин',
+    basePrice: 10800,
+  },
+  // Семей <-> Алматы (1 пересадка: Талдықорған арқылы)
+  {
+    from: 'Семей',
+    to: 'Алматы',
+    stops: ['Талдықорған'],
+    carrier: 'SemeyTrans + Zhetysu Bus',
+    departureTime: '14:00',
+    arrivalTime: '07:30 (+1 күн)',
+    duration: '17 сағ 30 мин',
+    basePrice: 14200,
+  },
+  // Семей <-> Алматы (2 пересадка: Аягөз -> Талдықорған арқылы)
+  {
+    from: 'Семей',
+    to: 'Алматы',
+    stops: ['Аягөз', 'Талдықорған'],
+    carrier: 'AbaiBus + AlmatyTrans',
+    departureTime: '10:00',
+    arrivalTime: '05:20 (+1 күн)',
+    duration: '19 сағ 20 мин',
+    basePrice: 13500,
+  },
+  // Өскемен <-> Астана (1 пересадка: Семей арқылы)
+  {
+    from: 'Өскемен',
+    to: 'Астана',
+    stops: ['Семей', 'Павлодар'],
+    carrier: 'AltaiExpress + PavlodarTrans',
+    departureTime: '06:30',
+    arrivalTime: '22:00',
+    duration: '15 сағ 30 мин',
+    basePrice: 13900,
+  },
+  // Алматы <-> Ақтөбе (2 пересадка: Шымкент -> Қызылорда арқылы)
+  {
+    from: 'Алматы',
+    to: 'Ақтөбе',
+    stops: ['Шымкент', 'Қызылорда'],
+    carrier: 'QazBus Intercity',
+    departureTime: '12:00',
+    arrivalTime: '18:00 (+1 күн)',
+    duration: '30 сағ 00 мин',
+    basePrice: 21500,
+  },
+];
+
+// Қазақстандағы барлық елді мекендерді біріктіріп қайтару көмекші функциясы
+async function getAllKazakhstanCities(): Promise<CityInfo[]> {
+  let rawCities: string[] = [];
   try {
     const response = await fetch(
       'https://countriesnow.space/api/v0.1/countries/cities/q?country=Kazakhstan'
     );
-    if (!response.ok) return [];
+    if (response.ok) {
+      const json = await response.json();
+      rawCities = json.data || [];
+    }
+  } catch {
+    rawCities = [];
+  }
 
-    const json = await response.json();
-    const rawCities: string[] = json.data || [];
+  const result: CityInfo[] = [];
+  const addedNames = new Set<string>();
 
-    const result: CityInfo[] = [];
-    const addedCodes = new Set<string>();
-
-    for (const enCity of rawCities) {
-      const airport = KZ_AIRPORTS[enCity];
-      if (airport && !addedCodes.has(airport.iata)) {
-        addedCodes.add(airport.iata);
-        result.push({
-          name: airport.kkName,
-          code: airport.iata,
-          region: 'Қазақстан',
-          lat: airport.lat,
-          lon: airport.lon,
-        });
-      }
+  for (const enCity of rawCities) {
+    const airport = KZ_AIRPORTS[enCity];
+    if (airport && !addedNames.has(airport.kkName)) {
+      addedNames.add(airport.kkName);
+      result.push({
+        name: airport.kkName,
+        code: airport.iata,
+        region: 'Қазақстан',
+        lat: airport.lat,
+        lon: airport.lon,
+        hasAirport: true,
+        hasRailway: true,
+        hasBusStop: true,
+      });
+      continue;
     }
 
-    return result;
-  } catch {
-    return [];
+    const railway = KZ_RAILWAY_ONLY_CITIES[enCity];
+    if (railway && !addedNames.has(railway.kkName)) {
+      addedNames.add(railway.kkName);
+      result.push({
+        name: railway.kkName,
+        code: railway.code,
+        region: 'Қазақстан',
+        lat: railway.lat,
+        lon: railway.lon,
+        hasAirport: false,
+        hasRailway: true,
+        hasBusStop: true,
+      });
+    }
   }
+
+  Object.values(KZ_AIRPORTS).forEach((a) => {
+    if (!addedNames.has(a.kkName)) {
+      addedNames.add(a.kkName);
+      result.push({
+        name: a.kkName,
+        code: a.iata,
+        region: 'Қазақстан',
+        lat: a.lat,
+        lon: a.lon,
+        hasAirport: true,
+        hasRailway: true,
+        hasBusStop: true,
+      });
+    }
+  });
+
+  Object.values(KZ_RAILWAY_ONLY_CITIES).forEach((r) => {
+    if (!addedNames.has(r.kkName)) {
+      addedNames.add(r.kkName);
+      result.push({
+        name: r.kkName,
+        code: r.code,
+        region: 'Қазақстан',
+        lat: r.lat,
+        lon: r.lon,
+        hasAirport: false,
+        hasRailway: true,
+        hasBusStop: true,
+      });
+    }
+  });
+
+  KZ_BUS_ONLY_LOCATIONS.forEach((b) => {
+    if (!addedNames.has(b.name)) {
+      addedNames.add(b.name);
+      result.push(b);
+    }
+  });
+
+  return result;
+}
+
+// 1. Көлік түріне қарай қалаларды сүзу API:
+export async function fetchCities(
+  transport?: 'plane' | 'train' | 'bus'
+): Promise<CityInfo[]> {
+  const allCities = await getAllKazakhstanCities();
+
+  if (transport === 'plane') {
+    return allCities.filter((c) => c.hasAirport);
+  }
+  if (transport === 'train') {
+    return allCities.filter((c) => c.hasRailway);
+  }
+  if (transport === 'bus') {
+    return allCities;
+  }
+
+  return allCities;
+}
+
+// 1.1 Екі қала арасында қай көлік түрлері бар екенін тексеретін API
+export async function checkDirectRouteAvailability(
+  fromCityName: string,
+  toCityName: string
+): Promise<{
+  availableTransports: ('plane' | 'train' | 'bus')[];
+  availability: DirectRouteAvailability;
+}> {
+  const allCities = await getAllKazakhstanCities();
+  const fromCity = allCities.find(
+    (c) => c.name.toLowerCase() === fromCityName.trim().toLowerCase()
+  );
+  const toCity = allCities.find(
+    (c) => c.name.toLowerCase() === toCityName.trim().toLowerCase()
+  );
+
+  const infraPlane = Boolean(fromCity?.hasAirport && toCity?.hasAirport);
+  const infraTrain = Boolean(fromCity?.hasRailway && toCity?.hasRailway);
+  const infraBus = Boolean(fromCity?.hasBusStop && toCity?.hasBusStop);
+
+  const customRule = DIRECT_ROUTE_RULES.find(
+    (r) =>
+      (r.from.toLowerCase() === fromCityName.trim().toLowerCase() &&
+        r.to.toLowerCase() === toCityName.trim().toLowerCase()) ||
+      (r.to.toLowerCase() === fromCityName.trim().toLowerCase() &&
+        r.from.toLowerCase() === toCityName.trim().toLowerCase())
+  );
+
+  const availability: DirectRouteAvailability = customRule
+    ? {
+        from: fromCityName,
+        to: toCityName,
+        plane: infraPlane && customRule.plane,
+        train: infraTrain && customRule.train,
+        bus: infraBus && customRule.bus,
+        hasBusTransfer: customRule.hasBusTransfer ?? true,
+      }
+    : {
+        from: fromCityName,
+        to: toCityName,
+        plane: infraPlane,
+        train: infraTrain,
+        bus: infraBus,
+        hasBusTransfer: true,
+      };
+
+  const availableTransports: ('plane' | 'train' | 'bus')[] = [];
+  if (availability.plane) availableTransports.push('plane');
+  if (availability.train) availableTransports.push('train');
+  // Автобуста тікелей рейс болмаса да пересадкамен бару мүмкіндігі болса, тізімге қосылады
+  if (availability.bus || availability.hasBusTransfer) {
+    availableTransports.push('bus');
+  }
+
+  return { availableTransports, availability };
+}
+
+// 1.2 Кез келген екі қала арасындағы автобус пересадкаларын (1 немесе 2 ауысу) құрастыру
+function buildBusTransferRoutes(
+  fromCity: string,
+  toCity: string,
+  modifier: number
+): RouteSchedule[] {
+  const fromClean = fromCity.trim().toLowerCase();
+  const toClean = toCity.trim().toLowerCase();
+
+  // Арнайы базадан іздеу (тура және кері бағытта)
+  const matched = TRANSFER_BUS_ROUTES.filter(
+    (t) =>
+      (t.from.toLowerCase() === fromClean && t.to.toLowerCase() === toClean) ||
+      (t.to.toLowerCase() === fromClean && t.from.toLowerCase() === toClean)
+  );
+
+  if (matched.length > 0) {
+    return matched.map((t, idx) => {
+      const isReverse = t.to.toLowerCase() === fromClean;
+      const stops = isReverse ? [...t.stops].reverse() : t.stops;
+      const count = stops.length;
+      return {
+        id: `BUS-TR-${idx + 1}`,
+        transport: 'bus',
+        carrier: `${t.carrier} (${count} пересадка)`,
+        departureTime: t.departureTime,
+        arrivalTime: t.arrivalTime,
+        duration: t.duration,
+        basePrice: Math.round(t.basePrice * modifier),
+        occupiedSeats: ['A2', 'B3'],
+        isTransfer: true,
+        transferCount: count,
+        transferCities: stops,
+        routePathText: `${fromCity} → ${stops.join(' → ')} → ${toCity} (${count} пересадка)`,
+      };
+    });
+  }
+
+  // Егер базада нақты бағыт жазылмаса, Астана және Қарағанды хабтары арқылы 1 және 2 пересадка ұсыну
+  return [
+    {
+      id: 'BUS-TR-AUTO-1',
+      transport: 'bus',
+      carrier: 'QazBus Connect (1 пересадка)',
+      departureTime: '08:30',
+      arrivalTime: '22:15',
+      duration: '13 сағ 45 мин',
+      basePrice: Math.round(12500 * modifier),
+      occupiedSeats: ['A1', 'C2'],
+      isTransfer: true,
+      transferCount: 1,
+      transferCities: ['Астана'],
+      routePathText: `${fromCity} → Астана → ${toCity} (1 пересадка)`,
+    },
+    {
+      id: 'BUS-TR-AUTO-2',
+      transport: 'bus',
+      carrier: 'RegionTrans KZ (2 пересадка)',
+      departureTime: '11:00',
+      arrivalTime: '04:30 (+1 күн)',
+      duration: '17 сағ 30 мин',
+      basePrice: Math.round(11800 * modifier),
+      occupiedSeats: ['B1'],
+      isTransfer: true,
+      transferCount: 2,
+      transferCities: ['Қарағанды', 'Астана'],
+      routePathText: `${fromCity} → Қарағанды → Астана → ${toCity} (2 пересадка)`,
+    },
+  ];
 }
 
 // 2. Координата бойынша нақты ауа райы API (Open-Meteo)
@@ -131,11 +494,20 @@ export async function fetchWeatherByCoords(lat: number, lon: number): Promise<We
 
 // 3. Қала атауы бойынша нақты ауа райы API
 export async function fetchDestinationWeather(cityName: string): Promise<WeatherInfo | null> {
-  const found = Object.values(KZ_AIRPORTS).find(
-    (c) => c.kkName.toLowerCase() === cityName.trim().toLowerCase()
+  const cleanName = cityName.trim().toLowerCase();
+
+  const foundAirport = Object.values(KZ_AIRPORTS).find(
+    (c) => c.kkName.toLowerCase() === cleanName
   );
-  const lat = found ? found.lat : 51.1694;
-  const lon = found ? found.lon : 71.4491;
+  const foundRailway = Object.values(KZ_RAILWAY_ONLY_CITIES).find(
+    (c) => c.kkName.toLowerCase() === cleanName
+  );
+  const foundBus = KZ_BUS_ONLY_LOCATIONS.find(
+    (c) => c.name.toLowerCase() === cleanName
+  );
+
+  const lat = foundAirport?.lat ?? foundRailway?.lat ?? foundBus?.lat ?? 51.1694;
+  const lon = foundAirport?.lon ?? foundRailway?.lon ?? foundBus?.lon ?? 71.4491;
   return fetchWeatherByCoords(lat, lon);
 }
 
@@ -168,6 +540,7 @@ export async function fetchCurrencyRates(): Promise<{ USD: number; KZT: number; 
 }
 
 // 6. Барлық көлік түрлерін (Ұшақ, Пойыз, Автобус) жеке JSON API арқылы алу
+// Автобуста прямой рейс болмаса (мысалы Семей — Астана), 1 немесе 2 пересадкамен баратын рейстерді шығарады
 export async function fetchAvailableRoutes(
   transport: 'plane' | 'train' | 'bus',
   day: number,
@@ -176,6 +549,17 @@ export async function fetchAvailableRoutes(
 ): Promise<RouteSchedule[]> {
   try {
     const modifier = day % 7 === 0 || day % 7 === 6 ? 1.1 : 1.0;
+    const { availability } = await checkDirectRouteAvailability(fromCityOrIata, toCityOrIata);
+
+    // Егер автобус таңдалса және тікелей рейс ЖОҚ болса -> 1 немесе 2 пересадкалық автобустарды қайтарады
+    if (transport === 'bus' && !availability.bus) {
+      return buildBusTransferRoutes(fromCityOrIata, toCityOrIata, modifier);
+    }
+
+    // Егер ұшақ немесе пойыз бұл бағытта жүрмейтін болса -> бос тізім
+    if (!availability[transport]) {
+      return [];
+    }
 
     const response = await fetch('https://dummyjson.com/c/8a78-5472-420c-ab39');
     if (!response.ok) return [];
@@ -188,6 +572,9 @@ export async function fetchAvailableRoutes(
         ...route,
         id: `${route.id}-${index}`,
         basePrice: Math.round(route.basePrice * modifier),
+        isTransfer: false,
+        transferCount: 0,
+        routePathText: `${fromCityOrIata} → ${toCityOrIata} (Тікелей рейс)`,
       }));
   } catch {
     return [];
@@ -382,6 +769,7 @@ export async function apiProcessPayment(
     transactionId: `TXN-${data.id}-${Date.now().toString().slice(-6)}`,
   };
 }
+
 // 13. QR-КОД ГЕНЕРАЦИЯЛАУ API (Ешқандай сайтқа лақтырмайды, тікелей билет шығады)
 export const MY_CUSTOM_API_URL = 'https://dummyjson.com/c/11b0-cd18-4e6c-8fc2';
 
@@ -405,7 +793,6 @@ export function generateTicketQrUrl(params: TicketQrParams): string {
       ? params.passengers.join(', ')
       : 'Abilkaidar Magzhan';
 
-  // Ешқандай https:// жоқ — камера тікелей билет мәтінін оқиды!
   const ticketText =
     `QAZTICKET | VALID TICKET\n` +
     `ID: ${params.ticketId}\n` +
